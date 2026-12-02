@@ -1,0 +1,143 @@
+{
+  "v": 1,
+  "id": "cadence",
+  "name": "Cadence",
+  "tagline": "A neon 2D souls-like where every enemy fights to its own rhythm",
+  "goal": "Start in the day's zone with the day's sword and fight on, through its warden and into the next zone, as far as you can before time runs out. Fall and you rise at your last beacon.",
+  "scoring": "Each enemy beaten scores its echoes, each poise break 50 and each warden phase 300, all times your rhythm: ×1 to ×5, a step up for every 6 perfect answers in a row (good ones count half), back to ×1 when you are hit. Each warden beaten 2,000 + 500 × its zone, each new zone 1,000. Beat the Conductor: +20 per second left.",
+  "maxScore": 5000000,
+  "pick": [
+    2,
+    3
+  ],
+  "modifiers": [
+    {
+      "id": "glass",
+      "name": "Glass Edge",
+      "text": "Any hit kills you. Your power strikes kill anything, and end a warden's phase in one blow.",
+      "excludes": [
+        "onelife",
+        "perfect",
+        "vamp"
+      ]
+    },
+    {
+      "id": "onelife",
+      "name": "Last Dance",
+      "text": "One life: fall once and the run is over.",
+      "excludes": [
+        "glass"
+      ]
+    },
+    {
+      "id": "turbo",
+      "name": "Allegro",
+      "text": "The whole game runs 40% faster: you, every enemy and every warden.",
+      "excludes": [
+        "accel"
+      ]
+    },
+    {
+      "id": "accel",
+      "name": "Accelerando",
+      "text": "The tempo climbs with the clock: by the end everything runs 60% faster.",
+      "excludes": [
+        "turbo"
+      ]
+    },
+    {
+      "id": "sight",
+      "name": "Sight Reading",
+      "text": "No pips and no flying blades: read each strike from the colour of the blade as it winds up.",
+      "excludes": [
+        "mono"
+      ]
+    },
+    {
+      "id": "mono",
+      "name": "Colourless",
+      "text": "Every pip and every blade is white: you see when a strike lands, not what it is. Block, or read the swing.",
+      "excludes": [
+        "sight",
+        "monotone",
+        "noguard"
+      ]
+    },
+    {
+      "id": "monotone",
+      "name": "One Note",
+      "text": "Every enemy and warden throws one kind of strike all run, picked by the day.",
+      "excludes": [
+        "mono"
+      ]
+    },
+    {
+      "id": "noguard",
+      "name": "No Guard",
+      "text": "You can't block. Duck, jump and step through everything.",
+      "excludes": [
+        "mono"
+      ]
+    },
+    {
+      "id": "perfect",
+      "name": "Perfectionist",
+      "text": "Only perfect answers count: an early or late one lets half the strike through.",
+      "excludes": [
+        "glass"
+      ]
+    },
+    {
+      "id": "echo",
+      "name": "Echo Chamber",
+      "text": "Every enemy strike comes twice, its echo half a beat behind.",
+      "excludes": [
+        "warden"
+      ]
+    },
+    {
+      "id": "swarm",
+      "name": "Crowd Control",
+      "text": "Twice the enemies: each one brings a twin.",
+      "excludes": [
+        "warden"
+      ]
+    },
+    {
+      "id": "clones",
+      "name": "Clone Army",
+      "text": "Every enemy is the same kind, picked by the day.",
+      "excludes": [
+        "warden"
+      ]
+    },
+    {
+      "id": "deep",
+      "name": "Deep End",
+      "text": "Enemies and wardens fight as if three zones further on, and score like it."
+    },
+    {
+      "id": "vamp",
+      "name": "Bloodthirst",
+      "text": "No flasks. Every power strike heals a fifth of your health.",
+      "excludes": [
+        "glass"
+      ]
+    },
+    {
+      "id": "coda",
+      "name": "Coda",
+      "text": "Everything you score in the last fifth of the run counts triple."
+    },
+    {
+      "id": "warden",
+      "name": "Warden Rush",
+      "text": "Only wardens: start at a warden's door, and each one you beat sends you straight to the next.",
+      "excludes": [
+        "echo",
+        "swarm",
+        "clones"
+      ]
+    }
+  ]
+}

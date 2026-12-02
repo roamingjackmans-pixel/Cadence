@@ -2,7 +2,8 @@
 //   node tools/smoke.mjs [dir]
 // Boots to the title, starts a new game, fights in the galleries and on the Spans with autoplay (which answers
 // through the same press() path as the keys), walks into the arena and wins the duel, walks on through the far door
-// into the second zone, then checks the save, and that a save from before the zones still loads.
+// into the second zone, then checks the save, and that a save from before the zones still loads. Last, a short
+// FlashGames run (?flash=…) plays and ends without touching the save.
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -83,6 +84,25 @@ try {
   const m = await page.evaluate(() => { const s = window.__cadence.save; return { v: s.v, gates: s.gates, bosses: s.bosses, shade: s.shade, zone: window.__cadence.world.zone.id }; });
   ok(m.v === 2 && m.gates[0] === 'gate1' && m.bosses[0] === 1 && m.shade === null && m.zone === 1, 'old save not carried over: ' + JSON.stringify(m));
   step('a save from before the zones carries over');
+
+  // a FlashGames run (?flash=…, on its own, so it starts a second after it is ready): straight into play, a fight,
+  // frozen at the end of its 12 seconds, and the save and settings untouched
+  const storage = () => page.evaluate(() => JSON.stringify(Object.entries(localStorage).sort()));
+  const kept = await storage();
+  const flash = Buffer.from(JSON.stringify({ v: 1, date: '2026-12-02', seed: 7, mods: ['swarm', 'deep'], limit: 12, run: 'smoke' })).toString('base64url');
+  await page.goto(url + '?flash=' + flash);
+  await page.waitForFunction(() => window.FlashRun && window.FlashRun.running(), null, { timeout: 15000 });
+  const f0 = await page.evaluate(() => ({ scene: window.__cadence.scene, title: document.getElementById('title').classList.contains('hidden'), frozen: window.__cadence.frozen }));
+  ok(f0.scene === 'world' && f0.title && !f0.frozen, 'the FlashGames run did not start in play: ' + JSON.stringify(f0));
+  await page.evaluate(() => {
+    const w = window.__cadence.world, e = w.enemies.filter((x) => !x.dead && x.state !== 'perched').sort((a, b) => Math.abs(a.x - w.p.x) - Math.abs(b.x - w.p.x))[0];
+    w.autoplay = true; w.p.x = e.x - 130; w.p.y = e.y;
+  });
+  await page.waitForFunction(() => window.FlashRun.isOver(), null, { timeout: 20000 });
+  const f1 = await page.evaluate(async () => ({ frozen: window.__cadence.frozen, final: !!document.querySelector('.flash-final'), score: window.FlashRun.best(), mods: (await (await fetch('flash.json')).json()).modifiers.length }));
+  ok(f1.frozen && f1.final && f1.mods >= 12, 'the FlashGames run did not end: ' + JSON.stringify(f1));
+  ok((await storage()) === kept, 'a FlashGames run touched localStorage');
+  step(`FlashGames run: ${f1.score} points in 12 s, frozen at the end, ${f1.mods} modifiers in flash.json`);
   ok(!errors.length, 'page errors:\n' + errors.join('\n'));
   console.log('smoke: ok');
 } catch (e) {

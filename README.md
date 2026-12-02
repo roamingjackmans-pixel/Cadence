@@ -49,12 +49,30 @@ then open http://localhost:8765. Run `npm install` once for the tools (Playwrigh
 ## Deploying
 
 Push to `main`. [.github/workflows/ready.yml](.github/workflows/ready.yml) runs `npm test` (the conductor fuzz
-test and `tools/check-levels.mjs`, which walks every zone and fails if anything can't be reached), builds `_site/` with `tools/stamp.mjs` (a version stamp and `?v=<commit>` on every URL, so browsers never mix a
+test, `tools/check-levels.mjs`, which walks every zone and fails if anything can't be reached, and
+`tools/test-flash.mjs`, the FlashGames mode's rules), builds `_site/` with `tools/stamp.mjs` (a version stamp and `?v=<commit>` on every URL, so browsers never mix a
 cached file with a new one), plays that build headlessly with `tools/smoke.mjs`, and only then moves the `ready`
 branch to that commit. The games site ([roamingjackmans-pixel/games](https://github.com/roamingjackmans-pixel/games))
 picks up new `ready` commits within 10 minutes, builds them with `tools/stamp-build.mjs` and publishes them at
 https://josephjackman.com/games/Cadence/. `/Cadence/`, `/cadence/` and `/games/cadence/` redirect there.
 
 `tools/perf*.mjs` are the frame-time benchmarks and `tools/shots.mjs` screenshots a few scenes.
+
+## FlashGames
+
+Cadence is in the rotation of [FlashGames](https://josephjackman.com/games/flashgames/), a daily 5- or 15-minute
+speedrun of one of the owner's games with a few crazy modifiers. Opened with `?flash=…` it skips the title, never
+touches the save, and drops you into the day's zone with the day's kit. `src/flash-run.js` is the FlashGames SDK
+(copied unchanged from the FlashGames repo's `sdk/flash-run.js`), `src/flashrules.js` the modifiers and the score,
+`src/flash.js` joins them to the game, and `flash.json` is what FlashGames reads at `/games/Cadence/flash.json`
+(`tools/stamp.mjs` publishes it). Change the modifiers in `src/flashrules.js`, then `node tools/test-flash.mjs --write`
+rewrites `flash.json` (`npm test` checks the two match). To try a run on its own, serve the game and open
+`http://localhost:8765/?flash=…` with a code from the FlashGames repo (here 300 seconds of Deep End and Coda):
+
+```powershell
+node ..\FlashGames\sdk\make-flash-url.mjs deep,coda 12345 300
+```
+
+The rules of a run are in [docs/DESIGN.md](docs/DESIGN.md#flashgames).
 
 See [docs/DESIGN.md](docs/DESIGN.md) for the rules and the decisions behind them.

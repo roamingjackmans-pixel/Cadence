@@ -17,7 +17,8 @@ const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'))
 
 fs.rmSync(out, { recursive: true, force: true });
 fs.mkdirSync(out, { recursive: true });
-for (const f of ['index.html', 'style.css', '.nojekyll']) fs.copyFileSync(path.join(root, f), path.join(out, f));
+// flash.json: how FlashGames (josephjackman.com/games/flashgames/) plays Cadence, read from /games/Cadence/flash.json
+for (const f of ['index.html', 'style.css', '.nojekyll', 'flash.json']) fs.copyFileSync(path.join(root, f), path.join(out, f));
 fs.cpSync(path.join(root, 'src'), path.join(out, 'src'), { recursive: true });
 
 // the page: the stylesheet and the entry script

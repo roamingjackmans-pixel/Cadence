@@ -1,6 +1,9 @@
 // The rhythm of a fight: phrases, the conductor that keeps every attacker's strikes answerable, and timing.
 import { ATTACKS, LETTER, FAST_PAIR, MIN_GAP, JUMP_AIR } from './data.js';
 
+/** Rules a FlashGames modifier can change (src/flash.js). noBlock: No Guard takes the block away. */
+export const RULES = { noBlock: false };
+
 /** "RrY-P" at a beat -> [{type, dt}] (dt from the first strike). */
 export function parsePhrase(str, beat) {
   const out = []; let t = 0, hold = 0;
@@ -22,7 +25,7 @@ export function survivable(list) {
   const go = (i, air, prevBlockT) => {
     if (i === n) return true;
     const s = list[i], t = s.time;
-    const valid = s.action && s.result && s.result !== 'miss' ? [s.action] : ATTACKS[s.type].valid;
+    const valid = s.action && s.result && s.result !== 'miss' ? [s.action] : RULES.noBlock ? ATTACKS[s.type].valid.filter((a) => a !== 'block') : ATTACKS[s.type].valid;
     for (const a of valid) {
       if (t < air && a !== 'block') continue;
       if (a === 'block' && t - prevBlockT < FAST_PAIR) continue;

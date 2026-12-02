@@ -147,6 +147,34 @@ You can't push enemies around **(owner)**: they close to their fighting distance
 A new game opens with a quick tutorial in the Boot Chamber **(owner)**: move, jump, then a harmless training echo throws slashes, sweeps and slams until each is answered twice in a row, a fast pair of sweeps (jump, then block on the way down), and a poise break ending in a power strike. Walking past the chamber or Skip in the pause menu ends it.
 Keyboard: A/D move, W/Space jump, S duck, J block, K strike, L/Shift step, H heal, E interact.
 
+## FlashGames
+
+Cadence is in the rotation of FlashGames (josephjackman.com/games/flashgames/), a daily speedrun of the owner's games
+with a few crazy modifiers; runs last 5 or 15 minutes (`FlashRun.limit`). Opened with `?flash=…` the game skips the
+title and never reads or writes the save (nor saves the resolution it settles on): the run is a throwaway character in memory
+(`src/flash.js`; the rules and the score are `src/flashrules.js`, node-tested by `tools/test-flash.mjs`).
+
+- **The start.** The day's seed picks a zone (1 to 9 for a 15-minute run, so a strong player can cross three or four;
+  1 to 11 for a 5-minute one) and a kit to match: one of three builds (Knight, Brute, Duelist), level 1 + 4 per zone,
+  the newest sword of the build's weight you could own there, reforged +1 every two zones, 2 to 4 flasks. You stand at
+  the zone's first beacon and play on through its warden and on into the next zones; beating the Conductor wins the run.
+- **Death** sends you back to the last beacon you passed (passing one kindles it; no need to stop and rest), the
+  enemies you beat still beaten, your rhythm back to ×1. Cadence is a souls-like whose own rules go on after you fall,
+  and a run that ended at the first death would make most tries last a minute; the walk back and the lost rhythm cost
+  real time and points in a 5-minute run as much as a 15-minute one. Last Dance is the one-life version.
+- **The score**: each enemy beaten scores its echoes, each poise break 50, each warden phase 300, all times your
+  rhythm (×1 to ×5, a step for every 6 perfect answers in a row, good ones count half, back to ×1 when you are hit);
+  each warden 2,000 + 500 × its zone and each new zone 1,000 are not multiplied, so getting on always pays. Beating
+  the Conductor adds 20 a second left. Enemies count once: resting brings back only the ones still standing.
+- **The run only goes forward**: the passage back to the last zone stays shut, Travel is gone from the beacon menu,
+  and the pause menu has no Quit. Beacons still level you up and change swords, on FlashGames' clock.
+- **Modifiers** (16, in `flash.json`): Glass Edge, Last Dance, Allegro (everything 40% faster), Accelerando (faster
+  with the clock), Sight Reading (no pips), Colourless (white strikes), One Note (one strike all run), No Guard (no
+  block: the conductor softens what can't be dodged), Perfectionist, Echo Chamber (every enemy strike twice), Crowd
+  Control (twins), Clone Army, Deep End (three zones harder), Bloodthirst (no flasks, power strikes heal), Coda
+  (the last fifth scores triple) and Warden Rush (wardens only). Anything timed follows the run's limit, never 15
+  minutes.
+
 ## Sound
 
 Synthesised: a moody synthwave loop while exploring, a driving track for the boss that builds each phase, effects for

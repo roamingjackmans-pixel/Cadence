@@ -1,4 +1,5 @@
 // Boot, the frame loop, saving, and moving between the world, the boss duel and the menus.
+import './flash-run.js';
 import { W, H } from './util.js';
 import { WEAPONS, WEAPON_ORDER, STATS, STAT_ORDER, UPGRADE_MAX, upgradeCost, levelOf, levelCost, maxHP, BASE_STAT } from './data.js';
 import { zoneById, zoneOfBeacon, beaconIndex, LAST_ZONE } from './zones.js';
@@ -9,9 +10,12 @@ import { World } from './world.js';
 import { Tutorial } from './tutorial.js';
 import { BossFight } from './boss.js';
 import { Menus } from './ui.js';
+import { startFlash } from './flash.js';
 
 export const VERSION = '0.1.0';
 const KEY = 'cadence-save-v1';
+// opened as a FlashGames run (?flash=…): no title, and the save is never read or written (src/flash.js runs it)
+const FLASH = !!(window.FlashRun && window.FlashRun.active);
 const cv = document.getElementById('cv');
 const ctx = cv.getContext('2d', { alpha: false });
 
@@ -37,11 +41,13 @@ let settings = { quality: 'auto' };
 try { settings = { ...settings, ...JSON.parse(localStorage.getItem('cadence-settings') || '{}') }; } catch (e) { /* ignore */ }
 
 const game = {
-  save: loadSave() || freshSave(),
-  hasSave: !!loadSave(),
+  save: FLASH ? freshSave() : loadSave() || freshSave(),
+  hasSave: !FLASH && !!loadSave(),
   scene: 'title', world: null, boss: null, menus: new Menus(), autoplay: false, paused: false,
+  flash: null,      // the FlashGames run, when there is one (src/flash.js)
+  frozen: false,    // nothing moves and no input counts: a FlashGames run before its go and after its end
   get menuOpen() { return this.menus.open || this.paused || this.scene === 'title'; },
-  persist() { try { localStorage.setItem(KEY, JSON.stringify(this.save)); this.hasSave = true; } catch (e) { /* storage blocked: play on */ } },
+  persist() { if (FLASH) return; try { localStorage.setItem(KEY, JSON.stringify(this.save)); this.hasSave = true; } catch (e) { /* storage blocked: play on */ } },
 
   newGame() { this.save = freshSave(); this.persist(); this.enterWorld(); this.world.areaName = { s: 'The Verdant Circuit', t0: 0.3 }; this.world.tut = new Tutorial(this.world); },
   /** Into the world at your last beacon, in whichever zone it is. */
@@ -69,8 +75,9 @@ const game = {
     const f = this.fade, z = zoneById(f.to);
     this.loadZone(f.to, f.spawn, false);
     this.persist();
-    if (f.spawn === 'entry') this.world.areaName = { s: z.name, t0: 0.2 };
+    if (f.spawn === 'entry' || this.flash) this.world.areaName = { s: z.name, t0: 0.2 };
     this.fade = { t0: performance.now(), in: true };
+    if (this.flash) this.flash.on('zone', f.to);
   },
   onDeath() {
     const s = this.save, p = this.world.p;
@@ -83,7 +90,7 @@ const game = {
   },
   startBoss() {
     const z = this.world.zone;
-    this.boss = new BossFight(this, this.world.p.hp, this.world.snapshot(), z);
+    this.boss = new BossFight(this, this.world.p.hp, this.world.snapshot(), this.flash ? this.flash.bossZone(z) : z);
     this.scene = 'boss';
     playMusic('boss', 0, z.music);
   },
@@ -101,6 +108,7 @@ const game = {
       w.enemies.forEach((e) => { e.dead = true; });
       w.setDoor(w.L.exitDoor, 0);
       playMusic('victory');
+      if (this.flash) { this.flash.on('cleared', z); return; }   // a FlashGames run goes straight on
       const done = s.bosses.length, last = z.id === LAST_ZONE;
       const next = !last && zoneById(z.id + 1);
       this.menu(`<h2>${last ? 'THE CIRCUIT IS YOURS' : 'SECTOR CLEARED'}</h2>
@@ -137,7 +145,7 @@ const game = {
       <div class="mlist">
         <button class="mbtn" data-act="level">Level up <small>next level: ${cost} echoes</small></button>
         <button class="mbtn" data-act="weapons">Swords <small>${WEAPONS[s.equipped].name}${s.upgrades[s.equipped] ? ' +' + s.upgrades[s.equipped] : ''}</small></button>
-        ${others.length ? '<button class="mbtn" data-act="travel">Travel <small>to another beacon</small></button>' : ''}
+        ${others.length && !FLASH ? '<button class="mbtn" data-act="travel">Travel <small>to another beacon</small></button>' : ''}
         <button class="mbtn" data-act="leave">Leave</button>
       </div>`,
     { level: () => this.levelMenu(b), weapons: () => this.weaponMenu(b), travel: () => this.travelMenu(b), leave: () => this.closeMenu() }, () => this.closeMenu());
@@ -203,7 +211,7 @@ const game = {
       }, () => this.openBeaconMenu(b));
   },
   pause(on) {
-    if (this.scene === 'title') return;
+    if (this.scene === 'title' || this.frozen) return;
     if (on && this.menus.open) return;
     this.paused = on;
     if (!on) { this.closeMenu(); return; }
@@ -211,11 +219,11 @@ const game = {
     this.menu(`<h2>PAUSED</h2><div class="mlist">
       <button class="mbtn" data-act="resume">Resume</button>
       <button class="mbtn" data-act="controls">Controls</button>
-      ${this.world && this.world.tut ? '<button class="mbtn" data-act="skiptut">Skip tutorial</button>' : ''}
+      ${this.world && this.world.tut && !FLASH ? '<button class="mbtn" data-act="skiptut">Skip tutorial</button>' : ''}
       <button class="mbtn" data-act="hints">Answer hints <small>${s.hints ? 'on' : 'off'}</small></button>
       <button class="mbtn" data-act="quality">Resolution <small>${settings.quality}</small></button>
       <button class="mbtn" data-act="mute">Sound <small>${isMuted() ? 'off' : 'on'}</small></button>
-      <button class="mbtn" data-act="title">Quit to title</button></div>`,
+      ${FLASH ? '' : '<button class="mbtn" data-act="title">Quit to title</button>'}</div>`,
     {
       resume: () => this.pause(false),
       controls: () => controlsMenu(() => this.pause(true)),
@@ -272,7 +280,7 @@ function showTitle() {
 
 /* ---------- resolution ---------- */
 let Q = 1, slowFrames = 0, frameN = 0;
-function saveSettings() { try { localStorage.setItem('cadence-settings', JSON.stringify(settings)); } catch (e) { /* ignore */ } }
+function saveSettings() { if (FLASH) return; try { localStorage.setItem('cadence-settings', JSON.stringify(settings)); } catch (e) { /* ignore */ } }
 function applyQuality(force) {
   const dpr = window.devicePixelRatio || 1, rect = cv.getBoundingClientRect();
   const fit = Math.max(0.5, (rect.width * dpr) / W);
@@ -297,6 +305,7 @@ function frame(now) {
   let presses = input.take();
   for (const p of presses) if (p.a === 'mute') toggleMute();
   presses = presses.filter((p) => p.a !== 'mute');
+  if (game.frozen) presses = [];
   if (game.menus.open || game.scene === 'title') {
     for (const d of nav) game.menus.nav(d);
     if (presses.some((p) => p.a === 'pause') && game.paused) game.pause(false);
@@ -305,8 +314,14 @@ function frame(now) {
     game.pause(true); presses = [];
   }
   const sc = game.scene === 'boss' ? game.boss : game.world;
+  // a FlashGames modifier can run the game faster (Allegro, Accelerando): more game time per frame, and the time
+  // since each press stretched to match
+  let gdt = dt;
+  const k = game.flash ? game.flash.scale() : 1;
+  if (k !== 1) { gdt = dt * k; for (const p of presses) p.t = now - (now - p.t) * k; }
   const t0 = performance.now();
-  if (sc && !game.menuOpen) sc.update(dt, presses, now);
+  if (sc && !game.menuOpen && !game.frozen) sc.update(gdt, presses, now);
+  if (game.flash) game.flash.frame();
   const t1 = performance.now();
   // under a menu the scene is frozen: draw it once and let the compositor keep the frame
   const frozen = game.menuOpen;
@@ -343,5 +358,6 @@ document.addEventListener('visibilitychange', () => {
 window.addEventListener('pointerdown', () => audioInit(), { once: true });
 
 applyQuality(true);
-showTitle();
+if (FLASH) startFlash(game);
+else showTitle();
 requestAnimationFrame(frame);

@@ -67,3 +67,44 @@ button:focus-visible { outline: 2px solid var(--ice); outline-offset: 3px; }
 .wt-light { color: #5ff3ff; }
 .wt-medium { color: #cfeedd; }
 .wt-heavy { color: #3dff9a; }
+
+/* FlashGames run (src/flash.js): the score chip, the day's card before the go, and the final card */
+.flash-layer { position: absolute; inset: 0; pointer-events: none; font-size: clamp(8px, 1.25cqw, 17px); }
+.flash-chip { position: absolute; top: 1.4%; right: 1.6%; text-align: right; color: #eafff3; }
+.fc-score { font: 800 2.2em/1 "Segoe UI", system-ui, sans-serif; letter-spacing: .06em; text-shadow: 0 0 .4em rgba(61, 255, 154, .55), .08em .08em 0 rgba(0, 0, 0, .8); }
+.flash-chip.gain .fc-score { animation: fc-gain .35s ease-out; }
+@keyframes fc-gain { from { color: #ffffff; transform: scale(1.12); transform-origin: right center; } to { transform: none; } }
+.fc-rhythm { display: flex; justify-content: flex-end; align-items: center; gap: .45em; margin-top: .25em; font-weight: 700; }
+.fc-rhythm b { font-size: 1.15em; color: var(--neon2); text-shadow: .06em .06em 0 rgba(0, 0, 0, .8); }
+.fc-rhythm i { width: 5em; height: .35em; background: rgba(255, 255, 255, .12); position: relative; }
+.fc-rhythm u { position: absolute; inset: 0 auto 0 0; background: var(--neon2); width: 0; }
+.flash-chip[data-r="3"] .fc-rhythm b, .flash-chip[data-r="4"] .fc-rhythm b { color: var(--ice); }
+.flash-chip[data-r="5"] .fc-rhythm b { color: #ffffff; text-shadow: 0 0 .5em #fff, 0 0 1em var(--neon); }
+.flash-chip[data-r="5"] .fc-rhythm u { background: #ffffff; }
+.fc-coda { font-size: .75em; letter-spacing: .15em; color: #ffffff; border: 1px solid currentColor; padding: 0 .35em; }
+.fc-mods { margin-top: .4em; display: flex; flex-direction: column; align-items: flex-end; gap: .1em; font-size: .78em; letter-spacing: .12em; color: rgba(223, 251, 234, .55); text-transform: uppercase; }
+.flash-intro, .flash-final { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 1.5em; text-align: center; transition: opacity .8s; }
+.flash-intro { align-items: flex-start; padding-top: 7%; background: linear-gradient(rgba(0, 4, 2, .82), rgba(0, 4, 2, .55) 45%, rgba(0, 4, 2, 0) 62%); }   /* up top: you can see where you stand */
+.flash-intro.out { opacity: 0; }
+.flash-final { background: radial-gradient(ellipse at 50% 45%, rgba(2, 20, 12, .8), rgba(0, 4, 2, .94)); animation: ff-in .6s ease-out; }
+@keyframes ff-in { from { opacity: 0; } }
+.fi-card, .ff-card { width: min(44em, 100%); }
+.fi-k { font: 700 .85em/1 "Segoe UI", system-ui, sans-serif; letter-spacing: .4em; color: var(--neon2); }
+.fi-t { font: 800 2.6em/1.1 "Segoe UI", system-ui, sans-serif; letter-spacing: .14em; color: #eafff3; margin: .3em 0 .2em; text-shadow: 0 0 .35em var(--neon); text-transform: uppercase; }
+.fi-v { color: #cfeedd; font-size: 1.15em; }
+.fi-v b { color: #ffffff; }
+.fi-x { margin-top: .5em; color: #cfeedd; }
+.fi-x b { text-transform: uppercase; letter-spacing: .1em; }
+.fi-mods { margin: .9em auto 0; max-width: 40em; display: flex; flex-direction: column; gap: .35em; text-align: left; font-size: .9em; }
+.fi-mods div { padding: .3em .75em; border: 1px solid rgba(61, 255, 154, .25); background: rgba(0, 0, 0, .45); color: #cfeedd; }
+.fi-mods b { color: #ffffff; letter-spacing: .08em; margin-right: .4em; }
+.ff-t { font: 800 2.8em/1.1 "Segoe UI", system-ui, sans-serif; letter-spacing: .16em; color: #eafff3; text-shadow: 0 0 .4em var(--neon); }
+.ff-s { color: var(--dim); margin: .3em 0 .8em; }
+.ff-score { font: 800 4.4em/1 "Segoe UI", system-ui, sans-serif; color: #ffffff; text-shadow: 0 0 .3em var(--neon); }
+.ff-d { color: #cfeedd; margin: .4em 0 1em; }
+.ff-rows { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .4em 1.4em; max-width: 34em; margin: 0 auto; text-align: left; color: var(--dim); }
+.ff-rows div { display: flex; justify-content: space-between; gap: .6em; }
+.ff-rows b { color: var(--ink); }
+.ff-mods { margin-top: 1.2em; display: flex; flex-wrap: wrap; justify-content: center; gap: .5em; font-size: .85em; letter-spacing: .1em; color: var(--neon2); text-transform: uppercase; }
+.ff-mods span { border: 1px solid rgba(61, 255, 154, .35); padding: .15em .6em; }
+@media (max-width: 640px) { .ff-rows { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

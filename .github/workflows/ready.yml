@@ -1,7 +1,9 @@
 # Gets each push to main ready for josephjackman.com/games/Cadence/.
-#   1. the conductor fuzz test: every two-attacker schedule can be answered perfectly
-#   2. tools/stamp.mjs builds _site/ with ?v=<commit> on every URL, so a new build never mixes with a cached one
-#   3. tools/smoke.mjs plays that build headlessly: fights, the ambush, the arena, the duel, the save
+#   1. npm test: the conductor fuzz test (every two-attacker schedule can be answered perfectly), the level walk, and
+#      the FlashGames rules (flash.json matches src/flashrules.js)
+#   2. tools/stamp.mjs builds _site/ with ?v=<commit> on every URL, so a new build never mixes with a cached one;
+#      flash.json goes with it, for FlashGames to read at /games/Cadence/flash.json
+#   3. tools/smoke.mjs plays that build headlessly: fights, the ambush, the arena, the duel, the save, a FlashGames run
 #   4. when all of that passes, the `ready` branch moves to this commit
 # The `games` repo (roamingjackmans-pixel/games) publishes every game on josephjackman.com/games/. It looks for new
 # `ready` commits every 10 minutes and builds this one with tools/stamp-build.mjs, or hears right away when this repo

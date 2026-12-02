@@ -1,7 +1,7 @@
 // The duel with the Twin Dancer, seen from behind you: the prototype's view, restyled and without the music chart.
 import { W, H, clamp, rnd, pick, smooth, wrapA, makeCanvas, bitmapify } from './util.js';
 import { ATTACKS, WEAPONS, BASE_WIN, JUMP_AIR, ACT_NAME, maxHP, swordDmg, powerDmg, COMBO_REST, fightWords } from './data.js';
-import { Conductor } from './combat.js';
+import { Conductor, RULES } from './combat.js';
 import { FX, glowSprite } from './fx.js';
 import { input, btn } from './input.js';
 import { sfx, setIntensity } from './audio.js';
@@ -153,6 +153,7 @@ export class BossFight {
     if (a === 'left' || a === 'right') { dir = a === 'left' ? -1 : 1; a = 'side'; }
     else if (a === 'dodge') { a = 'side'; dir = Math.sign(input.axisX()) || -p.sideDir || 1; }
     if (!['block', 'duck', 'jump', 'side'].includes(a)) return;
+    if (a === 'block' && RULES.noBlock) return;
     if (t < p.lockUntil) return;
     const air = p.move && p.move.kind === 'jump' && this.t < p.move.until;
     if (a !== 'block' && air) return;
@@ -193,8 +194,11 @@ export class BossFight {
   apply(n) {
     if (n.applied) return;
     n.applied = true;
-    const cp = CP[n.type], p = this.player, w = this.w, s = this.g.save;
+    const cp = CP[n.type], p = this.player, w = this.w, s = this.g.save, F = this.g.flash;
     const ev = n.action && n.action !== 'block';
+    // Perfectionist (FlashGames): an answer that isn't perfect lets half the strike through
+    if (F && n.result === 'good' && F.has('perfect')) { n.result = 'miss'; n.half = true; }
+    if (F) F.on('answer', n.result);
     if (n.result === 'perfect') {
       if (!ev) {
         const chain = n.seg.perfect + 1, big = 1 + Math.min(4, chain - 1) * 0.18;
@@ -218,7 +222,7 @@ export class BossFight {
         this.gradeText('BLOCK', '#d8fff4'); this.pPost += 13 * w.guardCost * (1 - 0.04 * (s.stats.guard - 8)); this.gain(2.5); sfx('block');
       } else { this.gradeText(ACT_NAME[n.action], '#bfe9e0'); this.gain(3.25); }
     } else {
-      this.hurt(n.type === 'slam' ? this.B.slamDmg : this.B.dmg, n.type);
+      this.hurt((n.type === 'slam' ? this.B.slamDmg : this.B.dmg) * (n.half ? 0.5 : 1), n.type);
     }
     const sg = n.seg; sg.done++; if (n.result === 'perfect') sg.perfect++;
     if (sg.done === sg.n && sg.perfect === sg.n && sg.n >= 2 && this.mode === 'play') this.knockback(sg);
@@ -238,7 +242,7 @@ export class BossFight {
   }
   hurt(dmg, type) {
     const p = this.player, t = this.t;
-    this.pHP -= dmg; p.hurtUntil = t + 0.28; p.atk = null; p.move = null; p.guardUntil = -9; p.heal = null;
+    this.pHP -= this.g.flash ? this.g.flash.damage(dmg, this.pHP) : dmg; p.hurtUntil = t + 0.28; p.atk = null; p.move = null; p.guardUntil = -9; p.heal = null;
     this.fx.shards(PX + p.x, PY - 230, 18, PLAYER_C, 520, 30); this.fx.sparks(CP[type].x, CP[type].y, 14, ATTACKS[type].color, 600);
     this.fx.cut(PX, PY - 210, rnd(-0.9, -0.5), 260, ATTACKS[type].color, 0.3, 9);
     this.shake = Math.max(this.shake, 15); this.hitstop = 0.05; this.flash = { c: '255,255,255', a: 0.2 };
@@ -255,6 +259,7 @@ export class BossFight {
     this.cond.cancelOwner(this, this.t, true); this.openings = [];
     const b = this.bossPos(); this.fx.sparks(b.x, b.y - 150 * b.s, 34, '#ffffff', 750);
     this.showBanner('POISE BROKEN', fightWords(this.g.save) ? btn('attack') + '  Power strike' : '', '#ffffff', 1.6); sfx('brk');
+    if (this.g.flash) this.g.flash.on('break', this);
   }
   resolveHit(a) {
     const t = this.t, p = this.player, w = this.w, s = this.g.save;
@@ -280,7 +285,8 @@ export class BossFight {
       this.boss.recoil = { t0: t, amt: 0.3 }; this.fx.float('GUARDED', hx, hy - 100, '#cfe9e0', 20); sfx('guarded');
       if (Math.random() < 0.75 && !this.cond.notes.some((n) => !n.applied && n.time < t + 1.15) && !this.openings.some((o) => o.end > t - 0.1 && o.start < t + 1.15)) {
         // a quick counter: its blade flies the whole way in, just faster
-        this.cond.plan(this, pick(['R', 'Y', 'R']), 0.5, t + 0.75, t, { maxShift: 0.3, chamber: () => 0.34, extra: { lead: 0.75 } });
+        const ph = pick(['R', 'Y', 'R']);
+        this.cond.plan(this, this.g.flash ? this.g.flash.phrase(ph, 'counter') : ph, 0.5, t + 0.75, t, { maxShift: 0.3, chamber: () => 0.34, extra: { lead: 0.75 } });
         this.sideNotes();
       }
       this.checkPosture();
@@ -289,7 +295,8 @@ export class BossFight {
   /** The power strike on a broken warden: heavy damage by the sword. Health left and the warden recovers; none and
    *  the phase ends. */
   power() {
-    const t = this.t, b = this.bossPos(), hx = b.x, hy = b.y - 130 * b.s, dmg = powerDmg(this.w, this.g.save);
+    const t = this.t, b = this.bossPos(), hx = b.x, hy = b.y - 130 * b.s, F = this.g.flash;
+    const dmg = F ? F.powerStrike(powerDmg(this.w, this.g.save), this.bossHP) : powerDmg(this.w, this.g.save);
     this.bossHP -= dmg;
     this.fx.float(String(Math.round(dmg * 10)), hx + rnd(-30, 30), hy - 110, '#ffffff', 34);
     if (this.bossHP > 0.5) {
@@ -306,6 +313,7 @@ export class BossFight {
     this.flash = { c: '230,255,250', a: 0.55 }; this.shake = 22; this.hitstop = 0.16; this.boss.flinchUntil = t + 0.5;
     sfx('lethal');
     this.phase++;
+    if (F) F.on('phase');
     if (this.phase >= this.B.phases.length) { this.bossHP = 0; this.end('win'); return; }
     this.showBanner('POWER STRIKE', this.B.lines[this.phase - 1] || '', '#ffffff', 1.8);
     this.mode = 'play'; this.bossHP = this.B.hp; this.bossPost = 0; this.nextPlan = t + 1.4;
@@ -317,6 +325,7 @@ export class BossFight {
     this.cond.cancelOwner(this, this.t, true);
     if (result === 'win') { this.showBanner(this.B.name + ' FALLS', this.B.quiet, '#ffffff', 3); sfx('shatter'); }
     else { this.showBanner('YOU FELL', 'The dance goes on without you', '#ffffff', 2.4); sfx('death'); }
+    if (this.g.flash) this.g.flash.on(result === 'win' ? 'warden' : 'died', this.zone);
   }
 
   noteExtra() { return { lead: this.B.leads[this.phase] }; }
@@ -328,8 +337,8 @@ export class BossFight {
     }
   }
   plan() {
-    const t = this.t, ph = this.B.phases[this.phase];
-    const notes = this.cond.plan(this, pick(ph.phrases), ph.beat, t + this.B.leads[this.phase], t, {
+    const t = this.t, ph = this.B.phases[this.phase], s = pick(ph.phrases);
+    const notes = this.cond.plan(this, this.g.flash ? this.g.flash.phrase(s, 'warden') : s, ph.beat, t + this.B.leads[this.phase], t, {
       maxShift: 0.6, extra: this.noteExtra(),
       chamber: (type, gap) => (type === 'slam' ? Math.min(0.7, Math.max(0.24, gap * 0.85)) : Math.min(0.55, Math.max(0.16, gap * 0.8))),
     });
@@ -403,7 +412,7 @@ export class BossFight {
       if (Math.random() < 0.35) order.reverse();
       for (const a of order) {
         if (air && a !== 'block') continue;
-        if (a === 'block' && this.cond.blockRefused(n)) continue;
+        if (a === 'block' && (RULES.noBlock || this.cond.blockRefused(n))) continue;
         if (a === 'jump') { const after = pending.filter((m) => m !== n && m.time - n.time < JUMP_AIR + 0.05); if (after.some((m, i) => i > 0 && m.time - after[i - 1].time < 0.25)) continue; }
         this.press(a === 'dodge' ? (Math.random() < 0.5 ? 'left' : 'right') : a, t); break;
       }
@@ -705,11 +714,11 @@ export class BossFight {
     ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.25; ctx.drawImage(glowSprite(this.th.neon2), b.x - 90 * b.s, BY - 20, 180 * b.s, 40); ctx.restore();
     const broken = this.mode === 'broken';
     let blade = null, brgb = null, bg = 0.3;
-    if (this.tel) { const A = ATTACKS[this.tel.type]; blade = A.color; brgb = A.rgb; bg = 0.3 + 0.5 * this.tel.k; }
+    if (this.tel) { const A = this.look(this.tel.type); blade = A.color; brgb = A.rgb; bg = 0.3 + 0.5 * this.tel.k; }
     this.bossPts = drawRig(ctx, { pose: this.boss.pose, x: b.x, y: b.y, s: b.s, view: 'front', ...this.rigLook(), blade, bladeRGB: brgb, bladeGlow: bg, hot: broken ? 0.5 + 0.5 * Math.sin(this.t * 22) : this.openings.some((o) => this.t >= o.start && this.t <= o.end) ? 0.5 : 0 });
     this.drawGhosts(ctx);
     if (this.tel && this.bossPts) {
-      const A = ATTACKS[this.tel.type], k = clamp(this.tel.k, 0, 1), tip = this.bossPts.tip;
+      const A = this.look(this.tel.type), k = clamp(this.tel.k, 0, 1), tip = this.bossPts.tip;
       ctx.save(); ctx.globalCompositeOperation = 'lighter';
       const s = 10 + k * 34; ctx.globalAlpha = clamp((k - 0.6) / 0.4, 0, 1);
       ctx.drawImage(glowSprite(A.color), tip.x - s, tip.y - s, s * 2, s * 2);
@@ -751,12 +760,15 @@ export class BossFight {
     if (this.mode === 'broken' && fightWords(this.g.save)) { const h = this.bossPts.head; txt(btn('attack') + '  POWER STRIKE', h.x, h.y - 70, 18, '#ffffff'); }
   }
   /* incoming swings: only the blade, flying in from behind the dancer */
+  /** A strike's colours as drawn: Colourless (FlashGames) makes them all white. */
+  look(type) { return this.g.flash ? this.g.flash.look(type) : ATTACKS[type]; }
   drawGhosts(ctx) {
-    const t = this.t, s = this.g.save;
+    const t = this.t, s = this.g.save, F = this.g.flash, mono = F && F.has('mono');
+    if (F && F.has('sight')) return;   // Sight Reading: only the warden's own blade tells you
     const items = this.cond.notes.filter((n) => !n.struck && !n.cancelled && n.time - t > 0 && n.time - t <= (n.lead || 1.4)).sort((a, b) => b.time - a.time);
     for (const n of items) {
       const lead = n.lead || 1.4, u = n.time - t, d = clamp(u / lead, 0, 1), a = Math.pow(1 - d, lead < 1.2 ? 0.8 : 1.15);
-      const B = BLADES[n.type + sfxOf(n)], A = ATTACKS[n.type], gs = 1 - 0.55 * d, slam = n.type === 'slam';
+      const B = BLADES[n.type + sfxOf(n)], A = this.look(n.type), gs = 1 - 0.55 * d, slam = n.type === 'slam';
       const dx = n.lane * 320 * Math.pow(d, 0.9), dy = (slam ? -25 : -130) * d;
       const map = (q) => ({ x: B.w.g.x + dx + (q.x - B.w.g.x) * gs, y: B.w.g.y + dy + (q.y - B.w.g.y) * gs });
       const g = map(B.w.g), tp = map(B.w.t), es = map(B.s.t);
@@ -781,7 +793,7 @@ export class BossFight {
       ctx.strokeStyle = '#ffffff'; ctx.lineWidth = (slam ? 4.5 : 2.5) * gs + 1; ctx.stroke();
       ctx.fillStyle = A.color; ctx.beginPath(); ctx.arc(g.x, g.y, 6 * gs + 2, 0, 6.283); ctx.fill();
       ctx.restore();
-      if (s.hints || (this.phase === 0 && fightWords(s))) { ctx.globalAlpha = a; txt(A.valid.map((v) => ({ duck: 'DUCK', jump: 'JUMP', dodge: 'STEP', block: 'BLOCK' }[v])).join(' · '), g.x, Math.min(g.y, tp.y) - 18, 13 + 3 * gs, A.color); ctx.globalAlpha = 1; }
+      if (!mono && (s.hints || (this.phase === 0 && fightWords(s)))) { ctx.globalAlpha = a; txt(A.valid.filter((v) => !RULES.noBlock || v !== 'block').map((v) => ({ duck: 'DUCK', jump: 'JUMP', dodge: 'STEP', block: 'BLOCK' }[v])).join(' · '), g.x, Math.min(g.y, tp.y) - 18, 13 + 3 * gs, A.color); ctx.globalAlpha = 1; }
     }
   }
   drawTrail(ctx, f) {

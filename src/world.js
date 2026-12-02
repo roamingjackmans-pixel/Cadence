@@ -1,7 +1,7 @@
 // The side-scrolling world: movement, enemies, the rhythm combat, beacons, items and death.
 import { W, H, clamp, rnd, pick, sign } from './util.js';
 import { ATTACKS, ENEMIES, WEAPONS, BASE_WIN, DUR, LEAD, FAST_PAIR, ACT_NAME, maxHP, swordDmg, powerDmg, COMBO_REST, fightWords } from './data.js';
-import { Conductor } from './combat.js';
+import { Conductor, RULES } from './combat.js';
 import { T } from './level.js';
 import { buildZone, zoneById, foeDef } from './zones.js';
 import { LevelArt, NEON, NEON2, Z, drawVignette, themeOf } from './render2d.js';
@@ -32,6 +32,7 @@ export class World {
     this.g = game;
     this.zone = zoneById(zoneId);
     this.L = buildZone(this.zone.id);
+    if (game.flash) game.flash.level(this.L, this.zone);   // a FlashGames run's modifiers change the enemies (src/flash.js)
     this.th = themeOf(this.L.theme);
     this.art = new LevelArt(this.L);
     this.fx = new FX(700);
@@ -65,7 +66,7 @@ export class World {
     if (this.tut && b.id !== 'b1') this.tut.end();
     this.cond = new Conductor();
     this.fx.clear();
-    this.enemies = this.L.enemies.map((d) => this.makeEnemy(d));
+    this.enemies = this.freshEnemies();
     const wp = WEAPONS[s.equipped];
     this.p = {
       x: b.x + 40 * (b.face || 1), y: b.y, vx: 0, vy: 0, w: 20, h: 62, onGround: true, face: b.face || 1, coyote: 0,
@@ -78,6 +79,11 @@ export class World {
     this.cam.x = this.p.x - VW / 2; this.cam.y = this.p.y - VH * 0.6;
     this.clampCam();
     this.art.warm(this.p.x, this.p.y);
+  }
+  /** Every enemy of the zone, back at its post. In a FlashGames run, the ones you have beaten stay beaten. */
+  freshEnemies() {
+    const F = this.g.flash, z = this.zone.id;
+    return this.L.enemies.filter((d) => !F || !F.slain(z, d.id)).map((d) => this.makeEnemy(d));
   }
   makeEnemy(d) {
     const def = d.def || foeDef(d.type, this.zone.id);
@@ -145,7 +151,8 @@ export class World {
     this.checkPickups();
     this.regionBanner();
     // passages to the next or last zone
-    if (!p.dead && !this.leaving) for (const X of this.L.exits) if (p.x >= X.x0 && p.x < X.x1 && p.y > X.y0 && p.y <= X.y1) { this.leaving = true; this.g.changeZone(X.to, X.spawn); break; }
+    // (a FlashGames run only goes forward: the passage back to the last zone stays shut)
+    if (!p.dead && !this.leaving) for (const X of this.L.exits) if (!(this.g.flash && X.to < this.zone.id) && p.x >= X.x0 && p.x < X.x1 && p.y > X.y0 && p.y <= X.y1) { this.leaving = true; this.g.changeZone(X.to, X.spawn); break; }
   }
 
   /* ---------- player ---------- */
@@ -161,6 +168,7 @@ export class World {
     if (a === 'heal') { this.startHeal(); return; }
     if (a === 'attack') { this.startAttack(); return; }
     if (a !== 'block' && a !== 'jump' && a !== 'duck' && a !== 'dodge') return;
+    if (a === 'block' && RULES.noBlock) return;
     if (t < p.lockUntil) return;
     const air = !p.onGround && p.coyote <= 0;
     if (a !== 'block' && air) return;
@@ -360,7 +368,8 @@ export class World {
       const twoOn = this.attackers().length > 1;
       let phrases = e.force ? [e.force] : def.phrases;   // the tutorial's echo plays one phrase on repeat
       if (twoOn) phrases = phrases.filter((x) => x.replace(/-/g, '').length <= 2);
-      const ph = pick(phrases.length ? phrases : def.phrases);
+      let ph = pick(phrases.length ? phrases : def.phrases);
+      if (this.g.flash) ph = this.g.flash.phrase(ph, 'enemy', def.beat);
       // the first strike lands a full LEAD out, so its pip starts at the far end of the line
       const notes = this.cond.plan(e, ph, def.beat, t + LEAD, t, {
         side: sign(e.x - p.x), maxShift: twoOn ? 1.4 : 0.6,
@@ -443,7 +452,10 @@ export class World {
     n.applied = true;
     const p = this.p, e = n.owner, def = e.def, w = p.weapon, s = this.g.save, t = this.t;
     const cx = p.x + sign(e.x - p.x) * 18, cy = p.y - CLASH_Y[n.type];
-    const evade = n.action && n.action !== 'block';
+    const evade = n.action && n.action !== 'block', F = this.g.flash;
+    // Perfectionist (FlashGames): an answer that isn't perfect lets half the strike through
+    if (F && n.result === 'good' && F.has('perfect')) { n.result = this.inReach(e) ? 'miss' : 'whiff'; n.half = true; }
+    if (F && n.result !== 'whiff') F.on('answer', n.result);
     if (n.result === 'perfect') {
       if (!evade) {
         const chain = n.seg.perfect + 1;
@@ -464,7 +476,7 @@ export class World {
         this.shake = Math.max(this.shake, 3);
       } else { this.gainPoise(e, 3.25); this.gradeText(ACT_NAME[n.action], '#bfe9e0'); }
     } else if (n.result === 'miss') {
-      this.hurt(n.type === 'slam' ? def.slamDmg : def.dmg, n.type);
+      this.hurt((n.type === 'slam' ? def.slamDmg : def.dmg) * (n.half ? 0.5 : 1), n.type);
     }
     // a whole phrase answered perfectly staggers the attacker where it stands and leaves it open
     const sg = n.seg; sg.done++; if (n.result === 'perfect') sg.perfect++;
@@ -482,11 +494,12 @@ export class World {
       e.poise = e.def.poise; e.brokenUntil = this.t + 2.6; this.cond.cancelOwner(e, this.t, true);
       this.fx.sparks(e.x, e.y - e.h * 0.6, 26, '#ffffff', 600); this.fx.ring(e.x, e.y - e.h * 0.6, '#ffffff', 110, 0.35, 5);
       sfx('brk'); this.fx.float('POISE BROKEN', e.x, e.y - e.h - 40, '#ffffff', 16);
+      if (this.g.flash) this.g.flash.on('break', e);
     }
   }
   hurt(dmg, type) {
     const p = this.p, t = this.t;
-    p.hp -= dmg; p.hurtUntil = t + 0.3; p.atk = null; p.heal = null; p.move = null; p.guardUntil = -9;
+    p.hp -= this.g.flash ? this.g.flash.damage(dmg, p.hp) : dmg; p.hurtUntil = t + 0.3; p.atk = null; p.heal = null; p.move = null; p.guardUntil = -9;
     this.fx.shards(p.x, p.y - 36, 14, PLAYER_C, 380, 18); this.fx.sparks(p.x, p.y - CLASH_Y[type], 10, ATTACKS[type].color, 500);
     this.shake = Math.max(this.shake, 12); this.hitstop = 0.05; this.flash = { c: '255,255,255', a: 0.18 };
     this.gradeText(type === 'slam' ? 'CRUSHED' : 'HIT', ATTACKS[type].color); sfx('hit');
@@ -499,6 +512,7 @@ export class World {
     for (const e of this.enemies) this.cond.cancelOwner(e, this.t, true);
     this.showBanner(msg, 'The rhythm breaks', '#ffffff', 2.2); sfx('death');
     this.fx.shards(p.x, p.y - 30, 40, PLAYER_C, 500, 24);
+    if (this.g.flash) this.g.flash.on('died');
   }
 
   /* ---------- your strikes ---------- */
@@ -550,14 +564,15 @@ export class World {
       this.fx.sparks(tipX, tipY, 10, '#ffffff', 420); this.fx.float('GUARDED', e.x, e.y - e.h - 16, '#cfe9e0', 14); sfx('guarded');
       if (e.slot && Math.random() < 0.6 && !this.cond.notes.some((n) => n.owner === e && !n.applied && n.time < t + 1.1)) {
         // a quick counter: its pip runs the whole line, just faster
-        this.cond.plan(e, pick(['R', 'Y', 'R']), e.def.beat, t + COUNTER, t, { side: sign(e.x - p.x), maxShift: 0.3, chamber: () => 0.3, extra: { lead: COUNTER } });
+        const ph = pick(['R', 'Y', 'R']);
+        this.cond.plan(e, this.g.flash ? this.g.flash.phrase(ph, 'counter') : ph, e.def.beat, t + COUNTER, t, { side: sign(e.x - p.x), maxShift: 0.3, chamber: () => 0.3, extra: { lead: COUNTER } });
       }
       this.checkBreak(e);
     }
   }
   /** The power strike on a broken enemy: heavy damage by the sword. It kills, or the enemy staggers and recovers. */
   powerHit(e) {
-    const t = this.t, p = this.p, dmg = powerDmg(p.weapon, this.g.save);
+    const t = this.t, p = this.p, F = this.g.flash, dmg = F ? F.powerStrike(powerDmg(p.weapon, this.g.save), e.hp) : powerDmg(p.weapon, this.g.save);
     e.hp -= dmg;
     this.fx.float(String(Math.round(dmg)), e.x + rnd(-20, 20), e.y - e.h - 24, '#ffffff', 22);
     if (e.hp <= 0.5) { this.killEnemy(e, true); return; }
@@ -576,6 +591,7 @@ export class World {
     }
     this.fx.shards(e.x, e.y - e.h / 2, 46, ENEMY_C, 520, e.h / 2.5); this.fx.motes(e.x, e.y - e.h / 2, 20, this.th.neon2, 160, 120); sfx('shatter');
     s.echoes += e.def.echoes; s.kills = (s.kills || 0) + 1; this.fx.float('+' + e.def.echoes, e.x, e.y - e.h - 50, this.th.neon, 18);
+    if (this.g.flash) this.g.flash.on('kill', e);
     this.g.persist();
   }
 
@@ -603,15 +619,20 @@ export class World {
     if (it.kind === 'boss') { this.startCut(); return true; }
     return false;
   }
+  /** Lights a beacon the first time you reach it. */
+  kindle(b) {
+    const s = this.g.save;
+    if (!s.lit.includes(b.id)) { s.lit.push(b.id); this.showBanner('BEACON KINDLED', b.name, this.th.neon, 2); sfx('beacon'); this.fx.motes(b.x, b.y - 60, 40, this.th.neon2, 220, 140); return true; }
+    return false;
+  }
   rest(b) {
     const s = this.g.save, p = this.p;
-    if (!s.lit.includes(b.id)) { s.lit.push(b.id); this.showBanner('BEACON KINDLED', b.name, this.th.neon, 2); sfx('beacon'); this.fx.motes(b.x, b.y - 60, 40, this.th.neon2, 220, 140); }
-    else sfx('beacon');
+    if (!this.kindle(b)) sfx('beacon');
     s.beacon = b.id;
     p.hp = maxHP(s.stats); s.flasks = s.flasksMax; p.poise = 0; p.rest = true;
     // enemies return
     this.cond = new Conductor();
-    this.enemies = this.L.enemies.map((d) => this.makeEnemy(d));
+    this.enemies = this.freshEnemies();
     this.g.persist();
     this.g.openBeaconMenu(b);
   }
@@ -675,7 +696,7 @@ export class World {
       if (Math.random() < 0.4) order = order.reverse();
       for (const a of order) {
         if (air && a !== 'block') continue;
-        if (a === 'block' && this.cond.blockRefused(n)) continue;
+        if (a === 'block' && (RULES.noBlock || this.cond.blockRefused(n))) continue;
         if (a === 'jump') { const after = pending.filter((m) => m !== n && m.time - n.time < 0.62); if (after.some((m, i) => m.type !== 'sweep' && (i > 0 && m.time - after[i - 1].time < 0.25))) continue; }
         if (a === 'block' && atk.length > 1) p.face = sign(n.owner.x - p.x);
         this.press(a, t); break;
@@ -849,7 +870,7 @@ export class World {
     const t = this.t;
     const broken = e.brokenUntil > t, open = t >= e.openStart && t <= e.openEnd && !broken;
     let blade = '#e9fbff', brgb = ENEMY_RGB, bg = 0.2;
-    if (e.tel && e.tel.k > 0) { const A = ATTACKS[e.tel.type]; blade = A.color; brgb = A.rgb; bg = 0.25 + 0.55 * e.tel.k; }
+    if (e.tel && e.tel.k > 0) { const A = this.g.flash ? this.g.flash.look(e.tel.type) : ATTACKS[e.tel.type]; blade = A.color; brgb = A.rgb; bg = 0.25 + 0.55 * e.tel.k; }
     ctx.fillStyle = 'rgba(0,0,0,.5)'; ctx.beginPath(); ctx.ellipse(e.x, e.y + 1, e.w * 0.9, 4, 0, 0, 6.283); ctx.fill();
     const fl = broken ? 0.5 + 0.5 * Math.sin(t * 22) : 0;
     drawFigure(ctx, {
@@ -864,7 +885,9 @@ export class World {
     const dir = sign(p.x - e.x) || 1, top = e.y - e.h - 30;
     const mine = this.cond.notes.filter((n) => n.owner === e && !n.cancelled && !n.applied && n.time - t > -0.12).sort((a, b) => a.time - b.time);
     const broken = e.brokenUntil > t;
-    if (e.state === 'aggro' && (e.slot || mine.length)) {
+    // FlashGames: Sight Reading hides the track, Colourless leaves the pips white and unmarked
+    const F = this.g.flash, look = (type) => (F ? F.look(type) : ATTACKS[type]), mono = F && F.has('mono');
+    if (e.state === 'aggro' && (e.slot || mine.length) && !(F && F.has('sight'))) {
       const len = 150, mx = e.x + dir * 30, x0 = mx - dir * len;
       ctx.strokeStyle = 'rgba(233,251,255,.22)'; ctx.lineWidth = 2;
       ctx.beginPath(); ctx.moveTo(x0, top); ctx.lineTo(mx, top); ctx.stroke();
@@ -877,6 +900,7 @@ export class World {
         if (m && m.time - n.time < FAST_PAIR) { groups.push([n, m]); i++; } else groups.push([n]);
       }
       const sym = (type, x) => {
+        if (mono) return;
         ctx.strokeStyle = '#140308'; ctx.fillStyle = '#140308'; ctx.lineWidth = 2.5;
         if (type === 'slash') { ctx.beginPath(); ctx.moveTo(x - 5, top - 3); ctx.lineTo(x + 5, top - 3); ctx.stroke(); }
         else if (type === 'sweep') { ctx.beginPath(); ctx.moveTo(x - 5, top + 4); ctx.lineTo(x + 5, top + 4); ctx.stroke(); }
@@ -884,7 +908,7 @@ export class World {
       };
       const posOf = (n) => { const u = (n.time - t) / (n.lead || LEAD); return { u, x: mx - dir * len * Math.max(0, u) }; };
       for (let gi = groups.length - 1; gi >= 0; gi--) {
-        const g = groups[gi], n = g[0], A = ATTACKS[n.type], { u, x } = posOf(n);
+        const g = groups[gi], n = g[0], A = look(n.type), { u, x } = posOf(n);
         if (u >= 1) continue;
         const a = u > 0.85 ? (1 - u) / 0.15 : 1, landing = u < 0.08 ? 3 : 0;
         ctx.globalAlpha = a;
@@ -895,7 +919,7 @@ export class World {
           sym(n.type, x);
         } else {
           // one oval pill: the first strike's half toward the marker, the second's behind it
-          const B = ATTACKS[g[1].type], x2 = posOf(g[1]).x, r = 11 + landing;
+          const B = look(g[1].type), x2 = posOf(g[1]).x, r = 11 + landing;
           const half = Math.max(Math.abs(x2 - x) / 2 + r * 0.6, r + 9), cx = (x + x2) / 2;
           const pill = () => { ctx.beginPath(); ctx.ellipse(cx, top, half + r * 0.4, r, 0, 0, 6.283); };
           ctx.save(); ctx.globalCompositeOperation = 'lighter';
@@ -911,9 +935,9 @@ export class World {
           ctx.beginPath(); ctx.moveTo(cx, top - r + 2); ctx.lineTo(cx, top + r - 2); ctx.strokeStyle = 'rgba(20,3,8,.6)'; ctx.stroke();
           sym(n.type, cx + dir * half * 0.5); sym(g[1].type, cx - dir * half * 0.5);
         }
-        if (s.hints && u < 0.6 && gi === 0) {
-          const say = (q) => ATTACKS[q.type].valid.filter((v) => g.length === 1 || v !== 'block').map((v) => ({ duck: 'DUCK', jump: 'JUMP', dodge: 'STEP', block: 'BLOCK' }[v])).join(' · ');
-          txt(g.length === 1 ? say(n) : say(n) + '  then  ' + ATTACKS[g[1].type].valid.map((v) => ({ duck: 'DUCK', jump: 'JUMP', dodge: 'STEP', block: 'BLOCK' }[v])).join(' · '), x, top - 22, 12, A.color);
+        if (s.hints && !mono && u < 0.6 && gi === 0) {
+          const say = (q) => ATTACKS[q.type].valid.filter((v) => (g.length === 1 && !RULES.noBlock) || v !== 'block').map((v) => ({ duck: 'DUCK', jump: 'JUMP', dodge: 'STEP', block: 'BLOCK' }[v])).join(' · ');
+          txt(g.length === 1 ? say(n) : say(n) + '  then  ' + ATTACKS[g[1].type].valid.filter((v) => !RULES.noBlock || v !== 'block').map((v) => ({ duck: 'DUCK', jump: 'JUMP', dodge: 'STEP', block: 'BLOCK' }[v])).join(' · '), x, top - 22, 12, A.color);
         }
         ctx.globalAlpha = 1;
       }
@@ -961,7 +985,7 @@ export class World {
     txt(p.weapon.cls, 36, H - 16, 11, 'rgba(223,251,234,.55)', 'left');
     txt(String(s.echoes), W - 40, H - 30, 22, '#eafff3', 'right');
     txt('ECHOES', W - 40, H - 12, 10, NEON2, 'right');
-    if (s.hints) txt('I  hints on', W - 40, 30, 10, 'rgba(223,251,234,.4)', 'right');
+    if (s.hints && !this.g.flash) txt('I  hints on', W - 40, 30, 10, 'rgba(223,251,234,.4)', 'right');   // (a FlashGames run has its score there)
     // the tutorial's lesson
     const tp = this.tut && !this.cut && this.tut.panel();
     if (tp) {
